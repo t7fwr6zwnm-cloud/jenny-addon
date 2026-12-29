@@ -1,0 +1,247 @@
+name: Build Jenny Addon
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate addon files
+        run: |
+          mkdir -p BP/entities BP/spawn_rules BP/scripts RP/entity RP/models/entity RP/animations RP/textures/entity
+
+          cat > BP/manifest.json <<'EOF'
+          {
+            "format_version": 2,
+            "header": {
+              "name": "Jenny NPC Behavior",
+              "description": "Companion NPC for Bedrock 1.21.70",
+              "uuid": "6a8f0e2c-7b1a-4e3b-9d0e-111111111111",
+              "version": [1, 0, 0],
+              "min_engine_version": [1, 21, 70]
+            },
+            "modules": [
+              { "type": "data", "uuid": "6a8f0e2c-7b1a-4e3b-9d0e-222222222222", "version": [1, 0, 0] },
+              { "type": "script", "language": "javascript", "entry": "scripts/main.js", "uuid": "6a8f0e2c-7b1a-4e3b-9d0e-333333333333", "version": [1, 0, 0] }
+            ],
+            "dependencies": [
+              { "module_name": "@minecraft/server", "version": "1.16.0" },
+              { "module_name": "@minecraft/server-ui", "version": "1.3.0" }
+            ]
+          }
+          EOF
+
+          cat > BP/entities/jenny.json <<'EOF'
+          {
+            "format_version": "1.20.60",
+            "minecraft:entity": {
+              "description": {
+                "identifier": "jenny:girl",
+                "is_spawnable": true,
+                "is_summonable": true,
+                "is_experimental": false
+              },
+              "component_groups": {
+                "idle": { "minecraft:variant": { "value": 0 } },
+                "follow": { "minecraft:variant": { "value": 1 } }
+              },
+              "components": {
+                "minecraft:type_family": { "family": ["mob", "jenny"] },
+                "minecraft:collision_box": { "width": 0.6, "height": 1.8 },
+                "minecraft:health": { "value": 40, "max": 40 },
+                "minecraft:movement": { "value": 0.28 },
+                "minecraft:navigation.walk": { "can_path_over_water": true, "avoid_water": false, "can_sink": false },
+                "minecraft:movement.basic": {},
+                "minecraft:jump.static": {},
+                "minecraft:physics": {},
+                "minecraft:nameable": { "always_show": true },
+                "minecraft:persistent": {},
+                "minecraft:behavior.look_at_player": { "priority": 0, "look_distance": 12 },
+                "minecraft:behavior.random_look_around": { "priority": 1 },
+                "minecraft:behavior.follow_owner": { "priority": 2, "speed_multiplier": 1.1, "start_distance": 5, "stop_distance": 2 },
+                "minecraft:behavior.random_stroll": { "priority": 3, "speed_multiplier": 0.8 },
+                "minecraft:leashable": { "soft_distance": 4, "hard_distance": 6 }
+              }
+            }
+          }
+          EOF
+
+          cat > BP/spawn_rules/jenny_spawn.json <<'EOF'
+          {
+            "format_version": "1.8.0",
+            "minecraft:spawn_rules": {
+              "description": { "identifier": "jenny:girl", "population_control": "animal" },
+              "conditions": [
+                {
+                  "minecraft:spawns_on_surface": {},
+                  "minecraft:brightness_filter": { "min": 0, "max": 15, "adjust_for_weather": false },
+                  "minecraft:weight": { "default": 5 },
+                  "minecraft:herd": { "min_size": 1, "max_size": 1 },
+                  "minecraft:biome_filter": { "test": "has_biome_tag", "operator": "==", "value": "plains" }
+                }
+              ]
+            }
+          }
+          EOF
+
+          cat > BP/scripts/main.js <<'EOF'
+          import { world, system } from "@minecraft/server";
+          import { ActionFormData } from "@minecraft/server-ui";
+
+          const TALK = [
+            "Привет, милый. Что делаешь?",
+            "Ты опять в шахту? Возьми меня с собой.",
+            "У меня для тебя сюрприз, подойди ближе.",
+            "Скучала. Где ты ходишь?"
+          ];
+
+          world.afterEvents.playerInteractWithEntity.subscribe((ev) => {
+            const { player, target } = ev;
+            if (target.typeId !== "jenny:girl") return;
+
+            const form = new ActionFormData()
+              .title("Jenny")
+              .body(TALK[Math.floor(Math.random() * TALK.length)])
+              .button("Поговорить")
+              .button("Следовать за мной")
+              .button("Остаться здесь")
+              .button("Обнять");
+
+            form.show(player).then((res) => {
+              if (res.canceled) return;
+              const dim = target.dimension;
+              if (res.selection === 0) {
+                player.sendMessage("§dJenny: §f" + TALK[Math.floor(Math.random() * TALK.length)]);
+              } else if (res.selection === 1) {
+                player.sendMessage("§dJenny будет следовать за тобой.");
+              } else if (res.selection === 2) {
+                player.sendMessage("§dJenny осталась на месте.");
+              } else if (res.selection === 3) {
+                player.sendMessage("§d*обнимает тебя*");
+                dim.spawnParticle("minecraft:heart_particle", target.location, { x: 0, y: 1, z: 0 });
+                dim.playSound("random.orb", target.location);
+              }
+            });
+          });
+
+          system.runInterval(() => {
+            for (const player of world.getPlayers()) {
+              const nearby = player.dimension.getEntities({
+                location: player.location,
+                maxDistance: 8,
+                families: ["jenny"]
+              });
+              if (nearby.length > 0 && Math.random() < 0.15) {
+                player.sendMessage("§dJenny: §f" + TALK[Math.floor(Math.random() * TALK.length)]);
+              }
+            }
+          }, 400);
+          EOF
+
+          cat > RP/manifest.json <<'EOF'
+          {
+            "format_version": 2,
+            "header": {
+              "name": "Jenny NPC Resource",
+              "description": "Models, animations and textures",
+              "uuid": "7b9f1e3d-8c2b-4f4c-ae1f-444444444444",
+              "version": [1, 0, 0],
+              "min_engine_version": [1, 21, 70]
+            },
+            "modules": [
+              { "type": "resources", "uuid": "7b9f1e3d-8c2b-4f4c-ae1f-555555555555", "version": [1, 0, 0] }
+            ]
+          }
+          EOF
+
+          cat > RP/entity/jenny.json <<'EOF'
+          {
+            "format_version": "1.10.0",
+            "minecraft:client_entity": {
+              "description": {
+                "identifier": "jenny:girl",
+                "materials": { "default": "entity_alphatest" },
+                "textures": { "default": "textures/entity/jenny" },
+                "geometry": { "default": "geometry.jenny" },
+                "render_controllers": ["controller.render.default"],
+                "animations": {
+                  "idle": "animation.jenny.idle",
+                  "walk": "animation.jenny.walk"
+                },
+                "scripts": {
+                  "animate": ["idle", { "walk": "query.modified_move_speed" }]
+                },
+                "spawn_egg": { "base_color": "#ff88cc", "overlay_color": "#ffffff" }
+              }
+            }
+          }
+          EOF
+
+          cat > RP/models/entity/jenny.geo.json <<'EOF'
+          {
+            "format_version": "1.12.0",
+            "minecraft:geometry": [
+              {
+                "description": {
+                  "identifier": "geometry.jenny",
+                  "texture_width": 64,
+                  "texture_height": 64,
+                  "visible_bounds_width": 2,
+                  "visible_bounds_height": 2,
+                  "visible_bounds_offset": [0, 1, 0]
+                },
+                "bones": [
+                  { "name": "body", "pivot": [0, 24, 0], "cubes": [{ "origin": [-4, 12, -2], "size": [8, 12, 4], "uv": [16, 16] }] },
+                  { "name": "head", "parent": "body", "pivot": [0, 24, 0], "cubes": [{ "origin": [-4, 24, -4], "size": [8, 8, 8], "uv": [0, 0] }] },
+                  { "name": "arm_r", "parent": "body", "pivot": [-4, 22, 0], "cubes": [{ "origin": [-8, 12, -2], "size": [4, 12, 4], "uv": [40, 16] }] },
+                  { "name": "arm_l", "parent": "body", "pivot": [4, 22, 0], "cubes": [{ "origin": [4, 12, -2], "size": [4, 12, 4], "uv": [40, 16] }] },
+                  { "name": "leg_r", "parent": "body", "pivot": [-2, 12, 0], "cubes": [{ "origin": [-4, 0, -2], "size": [4, 12, 4], "uv": [0, 16] }] },
+                  { "name": "leg_l", "parent": "body", "pivot": [2, 12, 0], "cubes": [{ "origin": [0, 0, -2], "size": [4, 12, 4], "uv": [0, 16] }] }
+                ]
+              }
+            ]
+          }
+          EOF
+
+          cat > RP/animations/jenny.animation.json <<'EOF'
+          {
+            "format_version": "1.8.0",
+            "animations": {
+              "animation.jenny.idle": {
+                "loop": true,
+                "bones": {
+                  "head": { "rotation": ["math.sin(query.anim_time * 60) * 2", 0, 0] },
+                  "body": { "rotation": [0, "math.sin(query.anim_time * 30) * 1.5", 0] }
+                }
+              },
+              "animation.jenny.walk": {
+                "loop": true,
+                "bones": {
+                  "arm_r": { "rotation": ["math.sin(query.anim_time * 360) * 35", 0, 0] },
+                  "arm_l": { "rotation": ["-math.sin(query.anim_time * 360) * 35", 0, 0] },
+                  "leg_r": { "rotation": ["-math.sin(query.anim_time * 360) * 35", 0, 0] },
+                  "leg_l": { "rotation": ["math.sin(query.anim_time * 360) * 35", 0, 0] }
+                }
+              }
+            }
+          }
+          EOF
+
+      - name: Generate textures
+        run: |
+          convert -size 64x64 xc:'#ff88cc' RP/textures/entity/jenny.png
+          convert -size 128x128 xc:'#ff88cc' BP/pack_icon.png
+          convert -size 128x128 xc:'#ff88cc' RP/pack_icon.png
+
+      - name: Zip mcaddon
+        run: zip -r jenny_addon.mcaddon BP RP
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: jenny-addon
+          path: jenny_addon.mcaddon
+          retention-days: 14
