@@ -236,6 +236,7 @@ jobs:
           convert -size 128x128 xc:'#ff88cc' BP/pack_icon.png
           convert -size 128x128 xc:'#ff88cc' RP/pack_icon.png
 
+
       - name: Zip mcaddon
         run: zip -r jenny_addon.mcaddon BP RP
 
